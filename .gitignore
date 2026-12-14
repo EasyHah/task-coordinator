@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.env
+.env.*
+*.sqlite*
+*.db
+*.db-*
+*.log
+.task-coordinator/
+memory/
+daily/
+handoff.md
+.DS_Store
+Thumbs.db
+.ruff_cache/
