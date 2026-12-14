@@ -100,6 +100,25 @@ with tempfile.TemporaryDirectory(prefix="coordinator-test-") as tmp:
     assert len(cmd("open", "--project", tmp)["active"]) == 9
     assert day(13)["pending"] == 1
     assert day(13)["updated"] == []
+
+    def todo():
+        return daily.build(base, datetime.fromisoformat("2026-12-13T20:00:00+08:00"), True, True)
+
+    record(1, "暂停", "等用户有空", ["--next", "按需恢复"], tmp, "paused")
+    record(1, "执行中", "无需打断", ["--next", "继续执行"], tmp, "busy")
+    record(1, "待复审", "审阅者处理", ["--next", "检查覆盖"], tmp, "review")
+    record(1, "待用户", "同一问题", ["--next", "选择"], tmp, "duplicate")
+    result = todo()
+    assert result["decision_count"] == 1 and result["decisions"][0]["action"] == "选择"
+    assert len(result["decisions"][0]["keys"]) == 2
+    assert result["background"] == {"执行中": 1, "暂停": 1, "协调者跟进": 1}
+    assert not {"tasks", "reports", "finished", "lessons"} & result.keys()
+    body = Path(result["todo"]).read_text(encoding="utf8")
+    assert "继续执行" not in body and "按需恢复" not in body
+    for key in ("测试", "duplicate"):
+        record(2, "完成", "收到选择", project=tmp, key=key)
+    assert todo()["decision_count"] == 0
+    assert "没有已确认" in Path(result["todo"]).read_text(encoding="utf8")
     print(
         "PASS midnight, replay, conflict, carryover, closure, lessons, invalidation, isolation, parallel writes and sync"
     )

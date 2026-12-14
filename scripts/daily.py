@@ -146,7 +146,53 @@ def entry(row, history=()):
     return lines + [""]
 
 
-def build(base, now, brief):
+def write_todo(folder, today, waiting, reports):
+    """Only confirmed human actions belong on the personal list."""
+    grouped = {}
+    counts = {"执行中": 0, "协调者跟进": 0, "暂停": 0}
+    for row in waiting:
+        phase = row["phase"]
+        if phase == "待用户":
+            action = one(row.get("next")) or one(row.get("summary")) or row["key"]
+            grouped.setdefault((row["project"], action), []).append(row["key"])
+        elif phase == "暂停":
+            counts["暂停"] += 1
+        elif phase in ("执行中", "返修中"):
+            counts["执行中"] += 1
+        else:
+            counts["协调者跟进"] += 1
+    decisions = [
+        {"project": project, "action": action, "keys": keys}
+        for (project, action), keys in grouped.items()
+    ]
+    lines = [f"# 我的待办 · {today}", ""]
+    if decisions:
+        for number, item in enumerate(decisions, 1):
+            project = Path(item["project"]).name if item["project"] != "inbox" else "综合"
+            lines.append(f"{number}. **{one(project)}**　{item['action']}")
+    else:
+        lines.append("目前没有已确认需要你处理的事项。")
+    lines += [
+        "",
+        "## 后台工作",
+        "",
+        "　·　".join(f"{label} {number}" for label, number in counts.items()),
+    ]
+    if reports:
+        tickets = len({r["ticket"] for r in reports})
+        lines += ["", f"另有 {tickets} 个工单的回报待协调者核对。"]
+    lines += ["", "[查看完整交接](index.md)"]
+    path = folder / "todo.md"
+    publish(path, lines)
+    return {
+        "todo": str(path),
+        "decision_count": len(decisions),
+        "decisions": decisions[:3],
+        "background": counts,
+    }
+
+
+def build(base, now, brief, todo_only=False):
     today = now.astimezone(ZONE).date().isoformat()
     folder = base / "daily"
     folder.mkdir(parents=True, exist_ok=True)
@@ -197,7 +243,15 @@ def build(base, now, brief):
         finished = [r for r in recent if r["phase"] == "完成" and not r.get("lesson")]
         old = [r for r in recent if r["phase"] == "旧记录待核对"]
         reports = pending_reports(base)
-        lines = ["# 每日协调交接", "", "先核实当前负责人和原始证据。历史决定仅在原范围内适用。", ""]
+        todo = write_todo(folder, today, waiting, reports)
+        lines = [
+            "# 每日协调交接",
+            "",
+            "[只看我的待办](todo.md)",
+            "",
+            "先核实当前负责人和原始证据。历史决定仅在原范围内适用。",
+            "",
+        ]
         if reports:
             lines += ["## 待核实的执行回报", ""]
             for r in reports:
@@ -237,6 +291,9 @@ def build(base, now, brief):
         }
         if brief:
             receipt.update(memory["discover_profile"]())
+            receipt.update(todo)
+            if todo_only:
+                return receipt
 
             def compact(row):
                 return {
@@ -275,7 +332,7 @@ def build(base, now, brief):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("start", "sync", "init"))
+    parser.add_argument("action", choices=("start", "sync", "init", "todo"))
     args = parser.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
     try:
@@ -291,7 +348,9 @@ if __name__ == "__main__":
             raise ValueError("use an absolute memory directory")
         print(
             json.dumps(
-                build(root.resolve(), datetime.now(ZONE), args.action == "start"),
+                build(
+                    root.resolve(), datetime.now(ZONE), args.action != "sync", args.action == "todo"
+                ),
                 ensure_ascii=False,
             )
         )

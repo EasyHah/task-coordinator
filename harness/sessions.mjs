@@ -54,11 +54,30 @@ export function apply(ctx) {
     } })
   const api = ctx.sessionController
   const watches = new Map()
+  const quiet = new Map()
+  ctx.tools.register({ name: 'coord_focus',
+    description: 'Hold peer notifications during discussion. Off returns a digest for this session only.',
+    parameters: { type: 'object', additionalProperties: false, required: ['mode'],
+      properties: { mode: { type: 'string', enum: ['on', 'status', 'off'] } } }, output,
+    async execute({ mode }, exec) {
+      const id = exec.agent?.id
+      if (!id) throw Error('Requires a coordinating session.')
+      if (mode === 'on' && !quiet.has(id)) quiet.set(id, new Map())
+      const batch = quiet.get(id)
+      if (mode === 'off') quiet.delete(id)
+      return { focus: quiet.has(id), count: batch?.size ?? 0,
+        ...(mode === 'off' ? { notices: [...(batch?.values() ?? [])] } : {}) }
+    } })
   const lifetime = new AbortController()
-  ctx.effect(() => () => { lifetime.abort(); watches.clear() })
+  ctx.effect(() => () => { lifetime.abort(); watches.clear(); quiet.clear() })
   let polling = false
 
   const notify = async (w, kind, state) => {
+    const held = quiet.get(w.owner)
+    if (held) {
+      held.set(w.id, { label: w.label, sessionId: w.peer, kind, cursor: state.cursor })
+      return
+    }
     const requestId = createHash('sha256').update(JSON.stringify([w.id, kind, state.cursor])).digest('hex')
     const text = `协调者通知 [${w.label}] 会话 ${w.peer} ${kind}。游标 ${state.cursor}。请先核实目标聊天及交付，再判断是否需要用户介入。`
     await api.prompt({ sessionId: w.owner, requestId, mode: 'queue', content: [{ type: 'text', text }] }, lifetime.signal)

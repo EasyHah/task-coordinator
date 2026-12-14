@@ -7,9 +7,18 @@ import {tmpdir} from 'node:os'
 const sandbox = mkdtempSync(resolve(tmpdir(), 'coordinator-test-'))
 process.env.TASK_COORDINATOR_MEMORY_DIR = resolve(sandbox, 'memory')
 process.env.TASK_COORDINATOR_PROFILE = resolve(sandbox, 'profile.md')
-let memory
+const tools = {}
+const notifications = []
+let running = true
 const dispose=[]
-apply({effect: fn=>dispose.push(fn()),tools:{register:tool=>{if(tool.name==='coord_memory') memory=tool}}})
+apply({effect: fn=>dispose.push(fn()),tools:{register:tool=>{tools[tool.name]=tool}},
+  workspaceRegistry: {archivedSessionIds: []},
+  sessionController: {
+    list:async()=>({items:[{sessionId:'peer'}]}),
+    state:async()=>({cursor:running?0:1,running,pendingInput:[]}),
+    prompt:async args=>{notifications.push(args); return {accepted:true}}
+  }})
+const memory=tools.coord_memory
 try {
 const exec={signal:new AbortController().signal}
 writeFileSync(process.env.TASK_COORDINATOR_PROFILE, 'Local preference for test only')
@@ -21,6 +30,19 @@ assert.equal(r.active[0].next,message.next)
 assert.equal(realpathSync(r.profile_path), realpathSync(process.env.TASK_COORDINATOR_PROFILE))
 assert.ok(!JSON.stringify(r).includes('Local preference for test only'))
 console.log('PASS isolated Harness adapter -> project memory and external profile location')
+const lead={...exec,agent:{id:'lead'}}
+const other={...exec,agent:{id:'other'}}
+const focus=async (mode,who=lead)=>tools.coord_focus.execute({mode}, who)
+assert.equal((await focus('on')).focus,true)
+assert.equal((await focus('status',other)).focus,false)
+await tools.coord_watch.execute({sessionId:'peer',decisionRevision:'job1', mode:'observe'},lead)
+running=false
+await new Promise(resolve=>setTimeout(resolve,2300))
+assert.equal(notifications.length,0)
+assert.equal((await focus('status')).count,1)
+assert.equal((await focus('off')).notices[0].sessionId,'peer')
+assert.equal((await focus('off')).count,0)
+console.log('PASS Harness holds idle event for one coordinator and resumes with a digest')
 } finally {
   dispose.forEach(f => f())
   rmSync(sandbox, {recursive: true, force: true})

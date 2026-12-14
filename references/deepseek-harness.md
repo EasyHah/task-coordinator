@@ -30,6 +30,8 @@
 
 ## 普通聊天
 
+适配器提供 `coord_focus` 时，讨论开始用 mode=on，结束用 off 获取每个关注项最后一条待核实通知，status 可查看当前数量。范围仅为本协调会话和当前适配器生命周期。宿主重启后从项目记录恢复，重新核对状态。原生审批、子代理消息和已经入队的事件不受适配器控制。若无此工具，在回复层保持当前议题，不插播其他工作的通知。
+
 1. coord_list 的 project 填负责人所在的实际绝对工作目录。使用返回的 sessionId 标记宿主和目标。coord_read 可用 beforeSeq 向前翻页，回查用户原意与最近答复。附带的 state 含运行状态、待本人操作类型及当前可见的队列 ID。
 2. 链接需持续跟进的聊天或首派、续派需跟踪时，先用 coord_watch(sessionId, decisionRevision, mode) 登记。仅跟踪已在办事项时使用 observe，回执为 watching。跟踪新工单使用 dispatch，核对目标、watchId、awaiting-dispatch 状态和 afterSeq，然后用相同 decisionRevision 发送。收到宿主入队回执后，关注项才跟踪该 requestId 并判断空闲。登记失败先排查。重复登记使用同一来源修订。获准转达才调用 coord_send，填写 sessionId、decisionRevision（来源、业务事项及修订号）和 text。工具添加“协调者转达”前缀。相同指令沿用相同标识与内容，内容修订另起版本。accepted 表示宿主收到，不能据此报交付。
 3. 仅即时任务可用 coord_wait(sessionId, afterSeq) 短等。长任务完成上述登记和入队核对后结束本轮，不循环查状态。普通执行会话可能没有 coord_send，预设存活期间由现有宿主适配器代发需输入和转空闲通知。收到通知后核对 coord_read、执行回执和实际交付。idle 只说明空闲。宿主重启或预设卸载后，用交接记录重新登记并补查中断期间的变化。
