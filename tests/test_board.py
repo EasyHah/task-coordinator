@@ -11,6 +11,7 @@ with tempfile.TemporaryDirectory(prefix="coordinator-test-") as tmp:
     project = Path(tmp) / "项目 A"
     project.mkdir()
     env = dict(os.environ, TASK_COORDINATOR_MEMORY_DIR=str(Path(tmp) / "mem"))
+    env["TASK_COORDINATOR_PROFILE"] = str(Path(tmp) / "profile.md")
 
     def call(*args, ok=True, script="memory"):
         tail = ["--project", str(project)] if script == "memory" else []

@@ -13,6 +13,7 @@ with tempfile.TemporaryDirectory(prefix="coordinator-test-") as folder:
 
     def call(me, *argv, ok=True, script="relay"):
         env = dict(os.environ, CODEX_THREAD_ID=me, TASK_COORDINATOR_MEMORY_DIR=folder)
+        env["TASK_COORDINATOR_PROFILE"] = str(Path(folder) / "profile.md")
         p = subprocess.run(
             [sys.executable, "-I", str(scripts / (script + ".py")), *map(str, argv)],
             env=env,

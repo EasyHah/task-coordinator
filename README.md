@@ -31,6 +31,29 @@
 
 接下来直接说“哪些事在等我”“这个改动只限移动端”或“收工，明天继续”即可。需要接替上一位协调者时，在新主对话中明确要求接手未结工单。
 
+## 个人配置与升级
+
+通用技能、个人设置和工作记录分开保存。两种宿主可共用同一套个人设置与记忆。没有个人配置时，协调者仍可直接使用。
+
+| 层 | 默认位置 | 用途 |
+| --- | --- | --- |
+| 通用技能 | 当前 Git 仓库 | 角色、分派、审阅和归档脚本 |
+| 个人配置 | `~/.task-coordinator/profile.md` | 长期偏好、项目根目录、专用指南的索引 |
+| 工作记忆 | `~/.task-coordinator/memory/` | 每日记录、版本、未结任务和回报状态 |
+
+在技能目录运行 `python -I scripts/daily.py init`。它只在首次创建时写入[个人配置模板](templates/profile.example.md)。按返回的 `profile_path` 编辑本地文件，例如写入“先汇报必须由我决定的事项，同一问题只问一次”。项目指南可以放在旁边，用相对链接引用。不要把凭据或完整聊天记录写进配置。
+
+`daily.py start` 和 `memory.py open` 仅返回配置位置，协调者按任务读取内容。自动归档的 `sync` 跳过个人配置。需要另选位置时，设置 `TASK_COORDINATOR_PROFILE` 为技能目录外的绝对文件路径。配置可以提供授权来源的定位线索，实际操作仍要核对用户原话与宿主权限。
+
+**Git 安装和更新**。首次安装时确保目标目录不存在，下面的命令使用默认 Codex 路径。若已有自行修改过的旧版，先备份，将个人约定移入外部配置并确认记忆位置，再换用干净的仓库副本。
+
+```sh
+git clone https://github.com/EasyHah/task-coordinator.git "$HOME/.codex/skills/task-coordinator"
+git -C "$HOME/.codex/skills/task-coordinator" pull --ff-only
+```
+
+以后仅执行第二条命令。ZIP 安装可在备份后替换技能目录。升级不需要重建个人配置、清空数据库或重复建立定时任务。新对话会加载新版本，已有对话可以明确要求重新读技能与个人设置。
+
 ## 数据与自动归档
 
 | 内容 | 默认位置 |
@@ -72,7 +95,8 @@ python -I scripts/daily.py sync
 python -B tests/test_board.py
 python -B tests/test_daily.py
 python -B tests/test_relay.py
+python -B tests/test_profile.py
 node tests/test_harness.mjs .
 ```
 
-前三项覆盖并发认领、依赖、跨日交接、回报去重和审阅状态。最后一项使用模拟宿主测试 Harness 适配器到本地记忆的读写。
+Python 测试覆盖并发认领、依赖、跨日交接、回报去重、审阅状态和配置隔离。最后一项使用模拟宿主测试 Harness 适配器到本地记忆的读写。

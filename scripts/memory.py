@@ -26,6 +26,30 @@ PENDING = (
 PHASES = PENDING + ("完成", "取消", "决定", "经验")
 
 
+def profile_path():
+    """Resolve a user-owned file independent of the skill checkout and task databases."""
+    file = Path(
+        os.environ.get("TASK_COORDINATOR_PROFILE", Path.home() / ".task-coordinator" / "profile.md")
+    )
+    if not file.is_absolute():
+        raise ValueError("TASK_COORDINATOR_PROFILE requires an absolute file path")
+    file = file.resolve()
+    if file.is_relative_to(Path(__file__).resolve().parents[1]):
+        raise ValueError("keep the personal profile outside the skill checkout")
+    if file.exists() and not file.is_file():
+        raise ValueError("the personal profile must be a file")
+    return file
+
+
+def discover_profile():
+    """Never block access to working memory when optional preferences are unavailable."""
+    try:
+        file = profile_path()
+        return {"profile_path": str(file) if file.is_file() else None}
+    except (OSError, ValueError, RuntimeError) as exc:
+        return {"profile_path": None, "profile_error": str(exc)}
+
+
 def nonempty(value):
     value = value.strip()
     if not value:
@@ -321,6 +345,7 @@ def run(args):
         receipt.update(
             active=active, revisions={key: row["revision"] for key, row in latest.items()}
         )
+        receipt.update(discover_profile())
     else:
         revision = args.revision + int(args.action == "claim")
         receipt.update(

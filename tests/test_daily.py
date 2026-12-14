@@ -14,6 +14,7 @@ import daily
 
 with tempfile.TemporaryDirectory(prefix="coordinator-test-") as tmp:
     base = Path(tmp) / "记忆 测试"
+    os.environ["TASK_COORDINATOR_PROFILE"] = str(Path(tmp) / "profile.md")
     env = dict(os.environ, TASK_COORDINATOR_MEMORY_DIR=str(base))
 
     def cmd(*args, ok=True):

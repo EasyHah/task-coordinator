@@ -25,7 +25,23 @@ PENDING = (
     "待派",
     "暂停",
 )
-board = runpy.run_path(str(Path(__file__).with_name("memory.py")))["board"]
+memory = runpy.run_path(str(Path(__file__).with_name("memory.py")))
+board = memory["board"]
+
+
+def initialize_profile():
+    """Install a fresh template without opening existing settings for writing."""
+    dest = memory["profile_path"]()
+    template = Path(__file__).resolve().parents[1] / "templates" / "profile.example.md"
+    content = template.read_bytes()
+    dest.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    try:
+        fd = os.open(dest, os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0), 0o600)
+    except FileExistsError:
+        return {"ok": True, "profile_path": str(dest), "created": False}
+    with os.fdopen(fd, "wb") as stream:
+        stream.write(content)
+    return {"ok": True, "profile_path": str(dest), "created": True}
 
 
 def read_project(path):
@@ -220,6 +236,7 @@ def build(base, now, brief):
             "unhandled": len(reports),
         }
         if brief:
+            receipt.update(memory["discover_profile"]())
 
             def compact(row):
                 return {
@@ -258,10 +275,13 @@ def build(base, now, brief):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("start", "sync"))
+    parser.add_argument("action", choices=("start", "sync", "init"))
     args = parser.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
     try:
+        if args.action == "init":
+            print(json.dumps(initialize_profile(), ensure_ascii=False))
+            sys.exit(0)
         root = Path(
             os.environ.get(
                 "TASK_COORDINATOR_MEMORY_DIR", Path.home() / ".task-coordinator" / "memory"
@@ -275,6 +295,14 @@ if __name__ == "__main__":
                 ensure_ascii=False,
             )
         )
-    except (OSError, ValueError, sqlite3.Error, KeyError, IndexError, TypeError) as exc:
+    except (
+        OSError,
+        ValueError,
+        sqlite3.Error,
+        KeyError,
+        IndexError,
+        TypeError,
+        RuntimeError,
+    ) as exc:
         print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False))
         sys.exit(1)

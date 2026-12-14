@@ -1,5 +1,11 @@
 # 项目交接记忆
 
+## 个人配置
+
+`python -I scripts/daily.py init` 仅在缺少配置时从模板创建 `~/.task-coordinator/profile.md`，重复执行不会覆盖原文。仅在用户要求建立个人配置时运行。自定义环境变量 `TASK_COORDINATOR_PROFILE` 要指向技能目录外的绝对文件路径，和 `TASK_COORDINATOR_MEMORY_DIR` 相互独立。
+
+`start` 与 `open` 只提供 `profile_path`，由协调者按需读取。配置路径无效时返回 `profile_error`。无人值守的 `sync` 不读个人文件。不要把个人配置作为任务摘要写入交接文档。
+
 ## 每日交接
 
 在 Codex 中把 `$skillDir` 设为加载本技能的实际路径。以下用 Windows PowerShell 举例。若安装在自定义目录，请替换示例路径。

@@ -15,3 +15,7 @@ handoff.md
 .DS_Store
 Thumbs.db
 .ruff_cache/
+profile.md
+profile.local.*
+workflows.md
+backups/

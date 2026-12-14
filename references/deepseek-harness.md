@@ -4,6 +4,8 @@
 
 ## 可选适配器安装
 
+`coord_memory` 的 open 操作会返回 `profile_path`。在文件访问权限内读此路径，与 Codex 共享一份本地偏好。若两个宿主在不同账号下运行，分别配置相同的绝对文件路径 `TASK_COORDINATOR_PROFILE` 和记忆目录 `TASK_COORDINATOR_MEMORY_DIR`，仅在可信环境中共享。
+
 将整个技能目录放在 Harness 的技能搜索路径下，保留 scripts、references 与 harness 的相对位置。若希望与 Codex 共用，两个宿主可指向同一目录。进程需要能够访问相同的项目路径与本地记忆目录。
 
 仅在需要普通聊天协作时，向专用协调者预设的 plugins 列表追加下面这一项。替换为本地文件的绝对 file URL，保留其他插件。宿主需提供 tools、sessionController 和 workspaceRegistry。仅在可信的个人工作区启用，挂载后该预设有能力读取及向其他可见会话发送消息。
