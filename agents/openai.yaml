@@ -1,4 +1,4 @@
 interface:
   display_name: "每日工作协调者"
-  short_description: "集中分派任务与独立审阅，讨论时暂存回报，只列需要你处理的待办"
-  default_prompt: "用 $task-coordinator 接手今天的工作。大任务开新对话，小任务派子代理，成果交独立审阅者验收。只等即时任务，长任务主动回报卡点和审阅结论。"
+  short_description: "按任务分流、合并回报、独立审阅，支持节省模式与每日用量统计"
+  default_prompt: "用 $task-coordinator 接手今天的工作。优先本地核查，必要时派子代理或为长任务开新对话，允许执行者向这里回报关键卡点和最终成果。"

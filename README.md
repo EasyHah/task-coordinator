@@ -4,6 +4,19 @@
 
 适用于 **Codex** 和 **DeepSeek Harness**。记忆、任务板和日报使用 Python 标准库与 SQLite，按项目隔离。跨对话投递依赖宿主提供的工具与用户授权。
 
+## 长期节省模式
+
+在技能目录运行 `python -I scripts/relay.py policy economy` 启用，运行 `python -I scripts/relay.py policy` 查看，使用 `policy standard` 恢复。新安装默认保留标准行为。权限、个人配置、记忆和未读事件保持原状。
+
+| 目标 | 使用方式 |
+| --- | --- |
+| 少唤醒主对话 | 内部进度与返修留在收件箱。最终交付或确需下游接手时加 `--handoff`。真实阻断仍提醒 |
+| 少读上下文 | `python -I scripts/daily.py brief` 按事项生成短交接，支持 `--project` 和 `--key` |
+| 少做重复工作 | 优先本地脚本，获准的脱敏文字可交已有 DeepSeek Flash 桥接。关键开发与审阅留给 Codex |
+| 观察效果 | `python -I scripts/usage.py` 统计本地回报和唤醒请求。可选 `--tokens --ensure` 每日生成本地快照 |
+
+详见[节省模式与统计口径](references/economy.md)。外部模型和个人桥接器需另行配置，技能不会上传统计或自动开通模型服务。唤醒请求次数无法直接换算为费用。
+
 ## 看一个例子
 
 > 接着改昨天的绑定。通过审阅后再做动画预览。另找人只读检查贴图有没有遗漏。缺素材时告诉我，不要重复跑整批。
@@ -112,6 +125,7 @@ python -B tests/test_board.py
 python -B tests/test_daily.py
 python -B tests/test_relay.py
 python -B tests/test_profile.py
+python -B tests/test_economy.py
 node tests/test_harness.mjs .
 ```
 

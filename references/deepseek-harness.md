@@ -1,5 +1,7 @@
 # DeepSeek Harness
 
+优先复用本地脚本和已有测试证据。适合文字处理且获准外发时，遵循[节省模式](economy.md)的材料范围和轮次约束。原生工具按宿主能力工作，Codex 的 relay 选项只控制经该脚本发出的回报。不要递归向同一模型委派。
+
 在加载本技能的预设中调用 /task-coordinator。先查看当前预设的工具列表。可选适配器 [sessions.mjs](../harness/sessions.mjs) 需要在可信的协调者预设中单独挂载，安装技能本身不会增加工具。适配器提供 coord_memory 的 open、record、archive 和下述普通聊天工具。未挂载时使用可用的本地终端执行 [共享记忆脚本](memory.md)，不假设拥有跨会话权限。
 
 ## 可选适配器安装

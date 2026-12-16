@@ -19,3 +19,5 @@ profile.md
 profile.local.*
 workflows.md
 backups/
+usage/
+relay-policy.json

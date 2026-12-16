@@ -92,6 +92,56 @@ def one(value):
     return " ".join(str(value or "").split())
 
 
+def brief(base, key=None, project=None):
+    """Read only the current stage of each active item. No archive rebuild."""
+    items = []
+    if project:
+        project, folder = memory["project_directory"](project)
+        files = [folder / "memory.sqlite3"]
+    else:
+        files = sorted(base.glob("*/memory.sqlite3"))
+
+    def clip(value, limit):
+        text = one(value)
+        return text if len(text) <= limit else text[: limit - 1] + "…"
+
+    for path in files:
+        if not path.exists():
+            continue
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=15)) as db:
+            rows = memory["latest_records"](db)
+            if not rows:
+                continue
+            if db.execute("SELECT 1 FROM sqlite_master WHERE name='project_info'").fetchone():
+                name = db.execute("SELECT path FROM project_info WHERE id=1").fetchone()[0]
+            else:
+                name = (
+                    (path.parent / "handoff.md")
+                    .read_text(encoding="utf-8-sig")
+                    .splitlines()[2]
+                    .strip()
+                )
+            for k, row in rows.items():
+                phase = row.get("phase")
+                if row["state"] != "active" or (key and key != k):
+                    continue
+                if not key and (phase not in PENDING or phase == "暂停"):
+                    continue
+                item = {
+                    "project": name,
+                    "key": k,
+                    "revision": row["revision"],
+                    "phase": phase,
+                    "summary": clip(row.get("summary"), 90),
+                    "owner": clip(row.get("owner"), 66),
+                    "next": clip(row.get("next"), 76),
+                    "source": clip(row.get("source"), 68),
+                }
+                items.append(item)
+    items.sort(key=lambda r: PENDING.index(r["phase"]) if r["phase"] in PENDING else len(PENDING))
+    return {"ok": True, "count": len(items), "items": items, **memory["discover_profile"]()}
+
+
 def pending_reports(base):
     path = base / "relay.sqlite3"
     if not path.exists():
@@ -332,8 +382,12 @@ def build(base, now, brief, todo_only=False):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("start", "sync", "init", "todo"))
+    parser.add_argument("action", choices=("start", "sync", "init", "todo", "brief"))
+    parser.add_argument("--key")
+    parser.add_argument("--project")
     args = parser.parse_args()
+    if (args.key or args.project) and args.action != "brief":
+        parser.error("--key and --project require brief")
     sys.stdout.reconfigure(encoding="utf-8")
     try:
         if args.action == "init":
@@ -346,6 +400,9 @@ if __name__ == "__main__":
         )
         if not root.is_absolute():
             raise ValueError("use an absolute memory directory")
+        if args.action == "brief":
+            print(json.dumps(brief(root.resolve(), args.key, args.project), ensure_ascii=False))
+            sys.exit(0)
         print(
             json.dumps(
                 build(

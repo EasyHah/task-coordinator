@@ -8,6 +8,7 @@ import os
 import re
 import sqlite3
 import sys
+import tempfile
 import uuid
 from contextlib import closing
 from datetime import datetime, timezone
@@ -17,6 +18,12 @@ from pathlib import Path
 def parse():
     parser = argparse.ArgumentParser(description=__doc__)
     actions = parser.add_subparsers(dest="action", required=True)
+    policy = actions.add_parser("policy")
+    policy.add_argument(
+        "mode", nargs="?", default="status", choices=("status", "standard", "economy")
+    )
+    batch = actions.add_parser("ack-batch")
+    batch.add_argument("receipts", nargs="+", metavar="TICKET:SEQ")
     for name in ("issue", "bind", "report", "take", "ack", "inbox", "digest", "focus"):
         cmd = actions.add_parser(name)
         if name == "focus":
@@ -44,12 +51,50 @@ def parse():
             cmd.add_argument("--version")
             cmd.add_argument("--verdict", choices=("通过", "返修", "缺证", "待裁决"))
             cmd.add_argument("--attention", action="store_true")
+            cmd.add_argument(
+                "--handoff",
+                action="store_true",
+                help="Needs immediate downstream work or a final result",
+            )
         if name == "ack":
             cmd.add_argument("seq", type=int)
     return parser.parse_args()
 
 
-def footer(ticket, review_only):
+def policy_config(base, mode="status"):
+    path = base / "relay-policy.json"
+    cfg = json.loads(path.read_text(encoding="utf-8-sig")) if path.exists() else {}
+    if not isinstance(cfg, dict):
+        raise TypeError("relay policy must be a JSON object")
+    current = cfg.get("mode", "standard")
+    changed = mode != "status" and current != mode
+    if changed:
+        cfg["mode"] = mode
+        with tempfile.NamedTemporaryFile(dir=base, delete=False, mode="w", encoding="utf-8") as fp:
+            tmp = Path(fp.name)
+            json.dump(cfg, fp, ensure_ascii=False)
+            fp.write("\n")
+        try:
+            os.replace(tmp, path)
+        finally:
+            tmp.unlink(missing_ok=True)
+    if cfg.get("mode", "standard") not in ("standard", "economy"):
+        raise ValueError("unknown mode in relay-policy.json")
+    return {"mode": cfg.get("mode", "standard"), "changed": changed}
+
+
+def economy_enabled(db):
+    # Optional per-store routing. Keep existing behavior on other installations.
+    path = db.execute("PRAGMA database_list").fetchone()[2]
+    if not path:
+        return False
+    try:
+        return policy_config(Path(path).parent)["mode"] == "economy"
+    except (OSError, ValueError, TypeError):
+        return False
+
+
+def footer(ticket, review_only, economy=False):
     script = Path(__file__).resolve().as_posix().replace("'", "''")
     guide = (Path(__file__).resolve().parent.parent / "references/reviewer.md").as_posix()
     if review_only:
@@ -63,6 +108,16 @@ def footer(ticket, review_only):
             "传原始要求、最新修订、版本、基线与成果路径。将原始审阅结论保留在执行对话中。"
             "在原授权内修复阻断问题后由同一审阅者复审变更版。审阅通过、同一问题无进展或无法自行解决时停止返修，回报审阅事件。"
             "无法独立审阅则发交付并注明待审，不得自行签通过。查询状态、转达等无新产物事项免审。"
+        )
+    if economy:
+        return (
+            f"{role}工单 {ticket}，python -I '{script}' report {ticket} 序号 事件 '摘要及证据'。"
+            "序号自1递增。审阅附 --reviewer ID --version 版本 --verdict 通过/返修/缺证/待裁决。"
+            "节省模式。脚本做统计去重。复用已有证据，不发原始日志、源码或无关历史。"
+            "内部进展与审阅静默，--attention 仅标重点。卡点、失败、待裁决自动提醒。"
+            "仅下游立即接手、最终交付或用户指定即时提醒，在合并后最后一条加 --handoff。"
+            "仅send=true且已核原始用户消息授权范围和接收方，才用send_message_to_thread发送返回的message。"
+            "否则仅留本地记录，勿盲目重发。"
         )
     return (
         f"{role}工单 {ticket}。仅在卡点、解除、交付、审阅、失败或约定里程碑时主动向协调者回报。"
@@ -122,22 +177,30 @@ def focused(db, owner):
 
 def notify(db, args, owner):
     # Persist every event, but only wake the parent when it can act on the result.
-    if args.kind == "里程碑" and args.attention:
+    handoff = bool(getattr(args, "handoff", False) or getattr(args, "push", False))
+    if args.attention or handoff:
         db.execute("INSERT INTO attention VALUES (?,?)", (args.ticket, args.seq))
     if focused(db, owner):
         return {"send": False, "queued": True, "reason": "focus"}
-    if args.kind == "里程碑" and not args.attention:
-        return {"send": False, "queued": True, "reason": "progress"}
     critical = args.kind in ("卡点", "失败") or args.verdict == "待裁决"
+    economy = economy_enabled(db)
+    if economy:
+        independent = db.execute(
+            "SELECT 1 FROM review_routes WHERE ticket=?", (args.ticket,)
+        ).fetchone()
+        if not (critical or handoff or (independent and args.kind == "审阅")):
+            return {"send": False, "queued": True, "reason": "digest-only"}
+    if args.kind == "里程碑" and not args.attention and not handoff:
+        return {"send": False, "queued": True, "reason": "progress"}
     # One pending wake per coordinator for a burst. Never suppress a decision behind progress.
     prior = db.execute(
         """
         SELECT 1 FROM wakes w JOIN events e USING(ticket,seq) JOIN routes r USING(ticket)
         WHERE w.coordinator=? AND r.coordinator=w.coordinator AND e.handled=0
-          AND w.priority>=? AND julianday(e.created) > julianday('now','-2 minutes')
+          AND (NOT ? OR w.ticket=?) AND w.priority>=? AND julianday(e.created) > julianday('now','-2 minutes')
         LIMIT 1
     """,
-        (owner, int(critical)),
+        (owner, int(economy), args.ticket, int(critical)),
     ).fetchone()
     if prior:
         return {"send": False, "queued": True, "reason": "batched"}
@@ -165,6 +228,25 @@ def run(db, args, me):
     )
     db.execute("""CREATE TABLE IF NOT EXISTS wakes(ticket TEXT,seq INTEGER,coordinator TEXT,
                priority INTEGER,PRIMARY KEY(ticket,seq))""")
+    if args.action == "ack-batch":
+        # The transaction is rolled back if even one receipt is invalid.
+        receipts = set()
+        for value in args.receipts:
+            key, sep, seq = value.rpartition(":")
+            if not sep or not seq.isdecimal() or len(seq) > 18 or int(seq) < 1:
+                raise ValueError("expected TICKET:SEQ")
+            receipts.add((key, int(seq)))
+        for key, seq in receipts:
+            if not db.execute(
+                """UPDATE events SET handled=1 WHERE ticket=? AND seq=? AND
+                EXISTS (SELECT 1 FROM routes r WHERE r.ticket=events.ticket
+                  AND r.coordinator=? AND r.worker=events.sender)""",
+                (key, seq, me),
+            ).rowcount:
+                raise ValueError(
+                    "unknown, unbound or transferred receipt; no acknowledgements saved"
+                )
+        return {"confirmed": len(receipts)}
     if args.action == "focus":
         if args.mode == "on":
             db.execute("INSERT OR IGNORE INTO quiet VALUES (?)", (me,))
@@ -172,7 +254,11 @@ def run(db, args, me):
             db.execute("DELETE FROM quiet WHERE coordinator=?", (me,))
         return {"focus": focused(db, me), **(digest(db, me) if args.mode == "off" else {})}
     if args.action == "digest":
-        return {"focus": focused(db, me), **digest(db, me, args.offset)}
+        return {
+            "focus": focused(db, me),
+            "economy": economy_enabled(db),
+            **digest(db, me, args.offset),
+        }
     if args.action == "inbox":
         if args.seq is not None and not args.ticket:
             raise ValueError("--seq requires --ticket")
@@ -259,7 +345,7 @@ def run(db, args, me):
     if args.action == "issue":
         if review_only != args.review_only:
             raise ValueError("ticket already has a different role")
-        result["append_to_prompt"] = footer(key, review_only)
+        result["append_to_prompt"] = footer(key, review_only, economy_enabled(db))
     return result
 
 
@@ -267,7 +353,6 @@ if __name__ == "__main__":
     args = parse()
     sys.stdout.reconfigure(encoding="utf-8")
     try:
-        me = str(uuid.UUID(os.environ.get("CODEX_THREAD_ID", "")))
         base = Path(
             os.environ.get(
                 "TASK_COORDINATOR_MEMORY_DIR", Path.home() / ".task-coordinator" / "memory"
@@ -276,9 +361,13 @@ if __name__ == "__main__":
         if not base.is_absolute():
             raise ValueError("absolute memory directory required")
         base.mkdir(parents=True, exist_ok=True)
+        if args.action == "policy":
+            print(json.dumps({"ok": True, **policy_config(base, args.mode)}))
+            sys.exit(0)
+        me = str(uuid.UUID(os.environ.get("CODEX_THREAD_ID", "")))
         with closing(sqlite3.connect(base / "relay.sqlite3", timeout=15)) as conn, conn:
             result = run(conn, args, me)
         print(json.dumps(dict(ok=True, **result), ensure_ascii=False))
-    except (ValueError, OSError, sqlite3.Error) as exc:
+    except (OSError, ValueError, TypeError, sqlite3.Error) as exc:
         print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False))
         sys.exit(1)
